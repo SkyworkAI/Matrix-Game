@@ -318,7 +318,7 @@ class MatrixGame3Pipeline:
         if self.rank != 0:
             return
 
-        from wan.modules.attention import FLASH_ATTN_2_AVAILABLE, FLASH_ATTN_3_AVAILABLE
+        from wan.modules.attention import AITER_AVAILABLE, FLASH_ATTN_2_AVAILABLE, FLASH_ATTN_3_AVAILABLE
 
         requested_fa = getattr(args, 'fa_version', None)
         actual_fa = "None (SDPA)"
@@ -326,6 +326,8 @@ class MatrixGame3Pipeline:
             actual_fa = "Disabled (SDPA)"
         elif (requested_fa == '3' or requested_fa is None) and FLASH_ATTN_3_AVAILABLE:
             actual_fa = "Flash Attention 3"
+        elif AITER_AVAILABLE:
+            actual_fa = "AITER (ROCm)"
         elif FLASH_ATTN_2_AVAILABLE:
             actual_fa = "Flash Attention 2"
             if requested_fa == '3':
