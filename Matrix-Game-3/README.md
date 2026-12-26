@@ -50,8 +50,8 @@ git clone https://github.com/SkyworkAI/Matrix-Game-3.0.git
 cd Matrix-Game-3.0
 grep -v -E "^torch|flash.attn" requirements.txt | pip install -r /dev/stdin
 pip install opencv-python-headless
-# Install AITER (AMD flash attention CK backend)
-pip install aiter  # or: git clone https://github.com/ROCm/aiter && cd aiter && git submodule update --init 3rdparty/composable_kernel && pip install .
+# Install AITER (AMD flash attention CK backend) from source; the PyPI package "aiter" is unrelated
+git clone --branch v0.1.30 https://github.com/ROCm/aiter && cd aiter && git submodule update --init 3rdparty/composable_kernel && pip install . && cd ..
 ```
 
 ### Model Download

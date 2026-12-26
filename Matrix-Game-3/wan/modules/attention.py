@@ -149,7 +149,8 @@ def flash_attention(
     else:
         raise RuntimeError(
             'No flash attention backend available. Install one of: '
-            'flash-attn (NVIDIA), or aiter (AMD ROCm 7.x: pip install aiter)'
+            'flash-attn (NVIDIA), or AITER (AMD ROCm 7.x, build from '
+            'https://github.com/ROCm/aiter; the PyPI package "aiter" is unrelated)'
         )
 
     return x.type(out_dtype)
