@@ -24,12 +24,14 @@ def int8_quantize_kernel(X, OUT, SCALES, HDIM, BLOCK_SIZE: tl.constexpr):
     x_ptr = X + row_idx * HDIM
     out_ptr = OUT + row_idx * HDIM
     h_offset = tl.arange(0, BLOCK_SIZE)
-    x = tl.load(x_ptr + h_offset, mask=h_offset < HDIM).to(tl.float32)
-    x_scale = 127.0 / tl.max(tl.abs(x))
+    x = tl.load(x_ptr + h_offset, mask=h_offset < HDIM, other=0.0).to(tl.float32)
+    absmax = tl.max(tl.abs(x))
+    x_scale = 127.0 / tl.where(absmax == 0.0, 1.0, absmax)
     x_scaled = x * x_scale
-    x_scaled += (0.5 * tl.where(x_scaled >= 0, 1, -1)).to(tl.int8)
-    tl.store(out_ptr + h_offset, x_scaled, mask=h_offset < HDIM)
-    tl.store(SCALES + row_idx, 1 / x_scale)
+    # Round half away from zero before converting to int8.
+    x_scaled += tl.where(x_scaled >= 0, 0.5, -0.5)
+    tl.store(out_ptr + h_offset, x_scaled.to(tl.int8), mask=h_offset < HDIM)
+    tl.store(SCALES + row_idx, tl.where(absmax == 0.0, 0.0, 1 / x_scale))
 
 
 def int8_quantize_triton(x):
