@@ -1,0 +1,112 @@
+--- a/Matrix-Game-4/game/src/ReferenceServerMain.cpp
++++ b/Matrix-Game-4/game/src/ReferenceServerMain.cpp
+@@ -51,13 +51,14 @@
+ int main(int argc,char** argv){
+     std::signal(SIGPIPE,SIG_IGN);
+     try{
+-        std::filesystem::path root=".";int fd=-1,fps=8;uint32_t seed=1729;std::string sceneId="castle",captureMode="color";
++        std::filesystem::path root=".";int fd=-1,fps=8,width=1280,height=720;uint32_t seed=1729;std::string sceneId="castle",captureMode="color";
+         bool framePackets=false,continuousPacing=true;
+         for(int i=1;i<argc;++i){std::string arg=argv[i];if(++i>=argc)throw std::runtime_error("Missing option value");
+             if(arg=="--frame-packets")framePackets=std::stoi(argv[i])!=0;
+             else if(arg=="--continuous-pacing")continuousPacing=std::stoi(argv[i])!=0;
+             else if(arg=="--capture-mode")captureMode=argv[i];
+-            else if(arg=="--scene")sceneId=argv[i];else if(arg=="--data-dir")root=argv[i];else if(arg=="--ipc-fd")fd=std::stoi(argv[i]);else if(arg=="--fps")fps=std::stoi(argv[i]);else if(arg=="--seed")seed=uint32_t(std::stoul(argv[i]));else throw std::runtime_error("Unknown reference option");}
++            else if(arg=="--width")width=std::stoi(argv[i]);else if(arg=="--height")height=std::stoi(argv[i]);else if(arg=="--scene")sceneId=argv[i];else if(arg=="--data-dir")root=argv[i];else if(arg=="--ipc-fd")fd=std::stoi(argv[i]);else if(arg=="--fps")fps=std::stoi(argv[i]);else if(arg=="--seed")seed=uint32_t(std::stoul(argv[i]));else throw std::runtime_error("Unknown reference option");}
++        if(width<64||width>3840||height<64||height>2160)throw std::runtime_error("Invalid capture dimensions");
+         if(fd<0||fps<1||fps>60||120%fps)throw std::runtime_error("FPS must divide the 120 Hz physics rate");
+         if(captureMode!="full"&&captureMode!="color"&&captureMode!="verify")throw std::runtime_error("Invalid capture mode");
+         const auto scene=SceneConfig::load(root,sceneId);
+@@ -69,11 +70,11 @@
+ #ifdef __APPLE__
+         SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS,SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+ #endif
+-        std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(headless?nullptr:SDL_CreateWindow("Castle Reference",0,0,1280,720,SDL_WINDOW_OPENGL|SDL_WINDOW_HIDDEN),SDL_DestroyWindow);
++        std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(headless?nullptr:SDL_CreateWindow("Castle Reference",0,0,width,height,SDL_WINDOW_OPENGL|SDL_WINDOW_HIDDEN),SDL_DestroyWindow);
+         if(!headless&&!window)throw std::runtime_error(SDL_GetError());
+-        Renderer renderer(window.get(),1280,720);MapData map(scene);Encounter game(root,map,renderer,seed);
++        Renderer renderer(window.get(),width,height);MapData map(scene);Encounter game(root,map,renderer,seed);
+         game.setAutopilot(false);game.prepareClip();game.takeEvents();Channel channel(fd);
+-        channel.send({{"type","hello"},{"schema",1},{"scene",scene.id},{"prompt",scene.prompt},{"prompt_verified",!scene.prompt.empty()},{"width",1280},{"height",720},{"fps",fps},{"first_chunk",1},{"chunk",4},{"trees",map.treeCount},{"renderer",renderer.adapterName},
++        channel.send({{"type","hello"},{"schema",1},{"scene",scene.id},{"prompt",scene.prompt},{"prompt_verified",!scene.prompt.empty()},{"width",width},{"height",height},{"fps",fps},{"first_chunk",1},{"chunk",4},{"trees",map.treeCount},{"renderer",renderer.adapterName},
+             {"frame_packets",framePackets},{"continuous_pacing",continuousPacing},{"capture_mode",captureMode},{"audio_schema",1},
+             {"mouse_input_schema",2},{"camera_max_degrees_per_second",CameraInput::MaxDegreesPerSecond},
+             {"fade_small_edges",scene.fadeSmallEdges},{"road_surface_splits",map.roadSurfaceSplits.size()}});
+--- a/Matrix-Game-4/game/src/RendererLinux.cpp
++++ b/Matrix-Game-4/game/src/RendererLinux.cpp
+@@ -54,30 +54,30 @@
+ GLuint program(const char* vs,const char* fs){auto compile=[](GLenum kind,const char* source){GLuint shader=glCreateShader(kind);glShaderSource(shader,1,&source,nullptr);glCompileShader(shader);GLint ok;glGetShaderiv(shader,GL_COMPILE_STATUS,&ok);if(!ok){char log[8192];glGetShaderInfoLog(shader,sizeof(log),nullptr,log);glDeleteShader(shader);throw std::runtime_error(log);}return shader;};
+     GLuint v=compile(GL_VERTEX_SHADER,vs),f=compile(GL_FRAGMENT_SHADER,fs),p=glCreateProgram();glAttachShader(p,v);glAttachShader(p,f);glLinkProgram(p);glDeleteShader(v);glDeleteShader(f);GLint ok;glGetProgramiv(p,GL_LINK_STATUS,&ok);if(!ok){char log[8192];glGetProgramInfoLog(p,sizeof(log),nullptr,log);throw std::runtime_error(log);}return p;}
+ struct Target {GLuint fbo=0,color=0,depth=0;};
+-Target target(bool integer){Target t;glGenFramebuffers(1,&t.fbo);glBindFramebuffer(GL_FRAMEBUFFER,t.fbo);glGenTextures(1,&t.color);glBindTexture(GL_TEXTURE_2D,t.color);glTexImage2D(GL_TEXTURE_2D,0,integer?GL_R32UI:GL_RGBA8,1280,720,0,integer?GL_RED_INTEGER:GL_RGBA,integer?GL_UNSIGNED_INT:GL_UNSIGNED_BYTE,nullptr);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,t.color,0);
+-glGenRenderbuffers(1,&t.depth);glBindRenderbuffer(GL_RENDERBUFFER,t.depth);glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH24_STENCIL8,1280,720);glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_STENCIL_ATTACHMENT,GL_RENDERBUFFER,t.depth);if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)throw std::runtime_error("OpenGL capture framebuffer incomplete");return t;}
++Target target(bool integer,int w,int h){Target t;glGenFramebuffers(1,&t.fbo);glBindFramebuffer(GL_FRAMEBUFFER,t.fbo);glGenTextures(1,&t.color);glBindTexture(GL_TEXTURE_2D,t.color);glTexImage2D(GL_TEXTURE_2D,0,integer?GL_R32UI:GL_RGBA8,w,h,0,integer?GL_RED_INTEGER:GL_RGBA,integer?GL_UNSIGNED_INT:GL_UNSIGNED_BYTE,nullptr);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,t.color,0);
++glGenRenderbuffers(1,&t.depth);glBindRenderbuffer(GL_RENDERBUFFER,t.depth);glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH24_STENCIL8,w,h);glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_STENCIL_ATTACHMENT,GL_RENDERBUFFER,t.depth);if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)throw std::runtime_error("OpenGL capture framebuffer incomplete");return t;}
+ void destroy(Target& t){glDeleteFramebuffers(1,&t.fbo);glDeleteTextures(1,&t.color);glDeleteRenderbuffers(1,&t.depth);}
+ template<class T>void flip(std::vector<T>& bytes,int w,int h,int channels){for(int y=0;y<h/2;++y)for(int x=0;x<w*channels;++x)std::swap(bytes[size_t(y)*w*channels+x],bytes[size_t(h-1-y)*w*channels+x]);}
+ uint64_t edgeKey(uint32_t a,uint32_t b){return (uint64_t(std::min(a,b))<<32)|std::max(a,b);}
+ }
+ struct Renderer::Impl {
+-    struct Mesh {GLuint vao=0,vbo=0;GLsizei count=0;};SDL_Window* window;SDL_GLContext context=nullptr;std::unique_ptr<HeadlessGL> headless;
++    struct Mesh {GLuint vao=0,vbo=0;GLsizei count=0;};SDL_Window* window;int capW=1280,capH=720;SDL_GLContext context=nullptr;std::unique_ptr<HeadlessGL> headless;
+     GLuint colorProgram=0,idProgram=0,depthProgram=0,uiProgram=0,instanceBuffer=0,uiVao=0,uiBuffer=0;Target colorTarget,depthTarget,idTarget;
+     struct Timer {GLuint query=0;bool pending=false;};std::array<Timer,8> timers;uint64_t frame=0;
+     std::vector<Mesh> meshes;std::vector<std::vector<Instance>> batches,effects;Matrix viewProjection{};GLuint destination=0;Camera camera;std::vector<uint32_t> pixels;
+-    Impl(SDL_Window* w):window(w){if(w){context=SDL_GL_CreateContext(w);if(!context)throw std::runtime_error(SDL_GetError());}else headless=std::make_unique<HeadlessGL>();
++    Impl(SDL_Window* w,int cw,int ch):window(w),capW(cw>0?cw:1280),capH(ch>0?ch:720){if(w){context=SDL_GL_CreateContext(w);if(!context)throw std::runtime_error(SDL_GetError());}else headless=std::make_unique<HeadlessGL>();
+ #ifndef __APPLE__
+         glewExperimental=GL_TRUE;auto glewStatus=glewInit();if(glewStatus!=GLEW_OK&&!(headless&&glewStatus==GLEW_ERROR_NO_GLX_DISPLAY))throw std::runtime_error("GLEW initialization failed");glGetError();if(!GLEW_VERSION_3_3)throw std::runtime_error("OpenGL 3.3 required");
+ #endif
+         colorProgram=program(VertexShader,FragmentShader);idProgram=program(VertexShader,IdShader);depthProgram=program(VertexShader,DepthShader);uiProgram=program(UiVertexShader,UiFragmentShader);
+-        for(auto& t:timers)glGenQueries(1,&t.query);glGenBuffers(1,&instanceBuffer);glGenVertexArrays(1,&uiVao);glGenBuffers(1,&uiBuffer);colorTarget=target(false);depthTarget=target(false);idTarget=target(true);glBindFramebuffer(GL_FRAMEBUFFER,0);glDisable(GL_CULL_FACE);glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LESS);SDL_GL_SetSwapInterval(0);
++        for(auto& t:timers)glGenQueries(1,&t.query);glGenBuffers(1,&instanceBuffer);glGenVertexArrays(1,&uiVao);glGenBuffers(1,&uiBuffer);colorTarget=target(false,capW,capH);depthTarget=target(false,capW,capH);idTarget=target(true,capW,capH);glBindFramebuffer(GL_FRAMEBUFFER,0);glDisable(GL_CULL_FACE);glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LESS);SDL_GL_SetSwapInterval(0);
+     }
+     ~Impl(){for(auto& m:meshes){glDeleteVertexArrays(1,&m.vao);glDeleteBuffers(1,&m.vbo);}for(auto& t:timers)glDeleteQueries(1,&t.query);destroy(colorTarget);destroy(depthTarget);destroy(idTarget);for(auto p:{colorProgram,idProgram,depthProgram,uiProgram})glDeleteProgram(p);glDeleteBuffers(1,&instanceBuffer);glDeleteBuffers(1,&uiBuffer);glDeleteVertexArrays(1,&uiVao);if(context)SDL_GL_DeleteContext(context);}
+     void draw(GLuint shader,bool effectsToo=false){glUseProgram(shader);glUniformMatrix4fv(glGetUniformLocation(shader,"viewProjection"),1,GL_FALSE,&viewProjection.m[0][0]);
+         auto pass=[&](const std::vector<std::vector<Instance>>& groups){for(size_t i=0;i<groups.size();++i)if(!groups[i].empty()){glBindVertexArray(meshes[i].vao);glBindBuffer(GL_ARRAY_BUFFER,instanceBuffer);glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(groups[i].size()*sizeof(Instance)),groups[i].data(),GL_STREAM_DRAW);glDrawArraysInstanced(GL_TRIANGLES,0,meshes[i].count,GLsizei(groups[i].size()));}};
+         pass(batches);if(effectsToo){glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE);glDepthMask(GL_FALSE);pass(effects);glDepthMask(GL_TRUE);glDisable(GL_BLEND);}}
+ };
+-Renderer::Renderer(SDL_Window* window,int w,int h):width(w),height(h),impl(std::make_unique<Impl>(window)){adapterName=reinterpret_cast<const char*>(glGetString(GL_RENDERER));tearing=true;}
++Renderer::Renderer(SDL_Window* window,int w,int h):width(w),height(h),impl(std::make_unique<Impl>(window,w,h)){adapterName=reinterpret_cast<const char*>(glGetString(GL_RENDERER));tearing=true;}
+ Renderer::~Renderer()=default;
+ void Renderer::resize(int w,int h){if(w>0&&h>0){width=w;height=h;}}
+ uint32_t Renderer::addMesh(const MeshData& mesh){if(mesh.vertices.empty()||mesh.indices.empty())throw std::runtime_error("Empty mesh");std::map<uint64_t,bool> edges;for(auto e:mesh.edges)edges[edgeKey(e[0],e[1])]=true;std::vector<Vertex> data;
+@@ -96,26 +96,29 @@
+         if(object.maxScreenDiameter>0){if(z<=.08f)continue;if(instance.surface< -1.5f){const auto& m=instance.world;float transverse=.5f*std::sqrt(m._11*m._11+m._12*m._12+m._13*m._13+m._31*m._31+m._32*m._32+m._33*m._33);float closest=z-.5f*std::abs(dot({m._21,m._22,m._23},forward));float scale=std::min(1.f,object.maxScreenDiameter*ty*std::max(.001f,closest-.08f)/std::max(.001f,transverse));for(int row:{0,2})for(int col=0;col<3;++col)instance.world.m[row][col]*=scale;}else{float scale=std::min(1.f,object.maxScreenDiameter*ty*(z-.08f)/std::max(.001f,radius));for(int row=0;row<3;++row)for(int col=0;col<3;++col)instance.world.m[row][col]*=scale;}}
+         (instance.surface< -1.5f?impl->effects:impl->batches).at(object.mesh).push_back(instance);++visibleCount;}
+     glUseProgram(impl->colorProgram);glUniform1f(glGetUniformLocation(impl->colorProgram,"outlineWidth"),outlineWidth);glUniform1i(glGetUniformLocation(impl->colorProgram,"fadeSmallEdges"),fadeSmallEdges);impl->draw(impl->colorProgram,true);for(size_t i=0;i<impl->batches.size();++i)drawCalls+=unsigned(!impl->batches[i].empty())+unsigned(!impl->effects[i].empty());drawHud(hud);if(measure){glEndQuery(GL_TIME_ELAPSED);timer.pending=true;}}
+-std::vector<VisibleObject> Renderer::captureVisibleObjects(const std::vector<CatalogObject>& catalog,std::vector<uint32_t>* ids){glBindFramebuffer(GL_FRAMEBUFFER,impl->idTarget.fbo);glViewport(0,0,1280,720);GLuint clear[4]{};glClearBufferuiv(GL_COLOR,0,clear);glClear(GL_DEPTH_BUFFER_BIT);glDisable(GL_BLEND);glEnable(GL_DEPTH_TEST);glDepthMask(GL_TRUE);impl->draw(impl->idProgram);std::vector<uint32_t> data(1280*720);glReadPixels(0,0,1280,720,GL_RED_INTEGER,GL_UNSIGNED_INT,data.data());flip(data,1280,720,1);impl->pixels.assign(catalog.size(),0);for(auto id:data){if(id>=catalog.size())throw std::runtime_error("Invalid OpenGL object ID");++impl->pixels[id];}if(ids)*ids=std::move(data);idWidth=1280;idHeight=720;glBindFramebuffer(GL_FRAMEBUFFER,impl->destination);glViewport(0,0,width,height);return reduceVisibleObjects(catalog,impl->pixels,double(width)*height/(1280.*720));}
++std::vector<VisibleObject> Renderer::captureVisibleObjects(const std::vector<CatalogObject>& catalog,std::vector<uint32_t>* ids){const int cw=impl->capW,ch=impl->capH;glBindFramebuffer(GL_FRAMEBUFFER,impl->idTarget.fbo);glViewport(0,0,cw,ch);GLuint clear[4]{};glClearBufferuiv(GL_COLOR,0,clear);glClear(GL_DEPTH_BUFFER_BIT);glDisable(GL_BLEND);glEnable(GL_DEPTH_TEST);glDepthMask(GL_TRUE);impl->draw(impl->idProgram);std::vector<uint32_t> data(size_t(cw)*ch);glReadPixels(0,0,cw,ch,GL_RED_INTEGER,GL_UNSIGNED_INT,data.data());flip(data,cw,ch,1);impl->pixels.assign(catalog.size(),0);for(auto id:data){if(id>=catalog.size())throw std::runtime_error("Invalid OpenGL object ID");++impl->pixels[id];}if(ids)*ids=std::move(data);idWidth=cw;idHeight=ch;glBindFramebuffer(GL_FRAMEBUFFER,impl->destination);glViewport(0,0,width,height);return reduceVisibleObjects(catalog,impl->pixels,double(width)*height/(double(cw)*ch));}
+ CapturedView Renderer::captureScene(const std::vector<DrawObject>& objects,const Camera& camera,const std::vector<CatalogObject>& catalog,bool includeDepth){int oldWidth=width,oldHeight=height;GLuint oldTarget=impl->destination;auto restore=[&]{width=oldWidth;height=oldHeight;impl->destination=oldTarget;glBindFramebuffer(GL_FRAMEBUFFER,oldTarget);glViewport(0,0,width,height);};CapturedView result;
+-    try{width=1280;height=720;impl->destination=impl->colorTarget.fbo;std::vector<DrawObject> filtered;for(auto object:objects)if(object.instance.objectToken){if(object.captureColor.a>=0)object.instance.color=object.captureColor;filtered.push_back(object);}render(filtered,camera,{});result.color.resize(1280*720*4);glReadPixels(0,0,1280,720,GL_RGBA,GL_UNSIGNED_BYTE,result.color.data());flip(result.color,1280,720,4);
+-        if(includeDepth){glBindFramebuffer(GL_FRAMEBUFFER,impl->depthTarget.fbo);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);impl->draw(impl->depthProgram);result.depth.resize(1280*720*4);glReadPixels(0,0,1280,720,GL_RGBA,GL_UNSIGNED_BYTE,result.depth.data());flip(result.depth,1280,720,4);}result.visible=captureVisibleObjects(catalog,&result.ids);result.pixels=impl->pixels;
++    const int cw=impl->capW,ch=impl->capH;
++    try{width=cw;height=ch;impl->destination=impl->colorTarget.fbo;std::vector<DrawObject> filtered;for(auto object:objects)if(object.instance.objectToken){if(object.captureColor.a>=0)object.instance.color=object.captureColor;filtered.push_back(object);}render(filtered,camera,{});result.color.resize(size_t(cw)*ch*4);glReadPixels(0,0,cw,ch,GL_RGBA,GL_UNSIGNED_BYTE,result.color.data());flip(result.color,cw,ch,4);
++        if(includeDepth){glBindFramebuffer(GL_FRAMEBUFFER,impl->depthTarget.fbo);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);impl->draw(impl->depthProgram);result.depth.resize(size_t(cw)*ch*4);glReadPixels(0,0,cw,ch,GL_RGBA,GL_UNSIGNED_BYTE,result.depth.data());flip(result.depth,cw,ch,4);}result.visible=captureVisibleObjects(catalog,&result.ids);result.pixels=impl->pixels;
+     }catch(...){restore();throw;}restore();return result;}
+ std::vector<uint8_t> Renderer::captureDemoScene(const std::vector<DrawObject>& objects,const Camera& camera){
+     const int oldWidth=width,oldHeight=height;const auto oldTarget=impl->destination;
+     auto restore=[&]{width=oldWidth;height=oldHeight;impl->destination=oldTarget;glBindFramebuffer(GL_FRAMEBUFFER,oldTarget);glViewport(0,0,width,height);};
+-    try{width=1280;height=720;impl->destination=impl->colorTarget.fbo;
++    const int cw=impl->capW,ch=impl->capH;
++    try{width=cw;height=ch;impl->destination=impl->colorTarget.fbo;
+         std::vector<DrawObject> filtered;for(auto object:objects)if(object.instance.objectToken){if(object.captureColor.a>=0)object.instance.color=object.captureColor;filtered.push_back(object);}
+-        render(filtered,camera,{});std::vector<uint8_t> pixels(1280*720*4);
+-        glReadPixels(0,0,1280,720,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());flip(pixels,1280,720,4);restore();return pixels;
++        render(filtered,camera,{});std::vector<uint8_t> pixels(size_t(cw)*ch*4);
++        glReadPixels(0,0,cw,ch,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());flip(pixels,cw,ch,4);restore();return pixels;
+     }catch(...){restore();throw;}
+ }
+ std::vector<uint8_t> Renderer::captureDemoUi(const HudState& hud){
+     const int oldWidth=width,oldHeight=height;const auto oldTarget=impl->destination;
+     auto restore=[&]{width=oldWidth;height=oldHeight;impl->destination=oldTarget;glBindFramebuffer(GL_FRAMEBUFFER,oldTarget);glViewport(0,0,width,height);};
+-    try{width=1280;height=720;impl->destination=impl->colorTarget.fbo;glBindFramebuffer(GL_FRAMEBUFFER,impl->destination);glViewport(0,0,width,height);
+-        glClearColor(0,0,0,0);glClear(GL_COLOR_BUFFER_BIT);drawHud(hud);std::vector<uint8_t> pixels(1280*720*4);
+-        glReadPixels(0,0,1280,720,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());flip(pixels,1280,720,4);restore();return pixels;
++    const int cw=impl->capW,ch=impl->capH;
++    try{width=cw;height=ch;impl->destination=impl->colorTarget.fbo;glBindFramebuffer(GL_FRAMEBUFFER,impl->destination);glViewport(0,0,width,height);
++        glClearColor(0,0,0,0);glClear(GL_COLOR_BUFFER_BIT);drawHud(hud);std::vector<uint8_t> pixels(size_t(cw)*ch*4);
++        glReadPixels(0,0,cw,ch,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());flip(pixels,cw,ch,4);restore();return pixels;
+     }catch(...){restore();throw;}
+ }
+ double Renderer::waitForFrame(bool){return 0;}

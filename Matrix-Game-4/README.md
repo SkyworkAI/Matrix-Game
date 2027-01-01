@@ -393,3 +393,20 @@ directly to the Internet. See [SECURITY.md](SECURITY.md).
 Project code is Apache-2.0; vendored components retain their original licenses.
 Model and asset distributions carry their own accompanying license statements.
 See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Huawei Ascend 910C
+
+Native clean-room Apache-2.0 inference support for **one Huawei Ascend 910C**
+(`torch_npu 2.7.1.post4`, CANN `9.0.0`, `triton-ascend 3.2.1`, Python `3.11.4`)
+is available under `mg4_ascend/`. Measured at **864 x 480** on `fps-castle`
+(35 chunks, steady state, `--enable-vae-graph`, `0 AI_CPU` across `4,400`
+kernels):
+
+| Configuration (`1x Ascend 910C`) | Steady FPS | Chunk (ms) | Peak HBM | Quality (Teacher-Forced vs BF16) |
+| --- | ---: | ---: | ---: | --- |
+| BF16 + NPUGraph + VAE Graph (Async) | **41.68** | 95.97 | 12.56 GiB | Reference |
+| W8A8_DYNAMIC + NPUGraph + VAE Graph (Async) | **47.07** | 84.98 | 9.80 GiB | 37.32 dB PSNR / 0.9740 SSIM / 0.9960 cos |
+
+See [docs/ASCEND_910C.md](docs/ASCEND_910C.md) for quickstart, W8A8 safetensors
+export, headless Mesa software rendering, and Mac-to-910C remote split rendering
+(`MG4_ATTN_SPLIT_KV=0` skips optional Split-KV warmup probing to save ~15s on cold start).
