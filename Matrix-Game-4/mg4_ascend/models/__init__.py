@@ -1,0 +1,71 @@
+# Copyright 2026 KernelForge / Matrix-Game 4.0 Ascend Contributors
+# SPDX-License-Identifier: Apache-2.0
+"""Ascend 910C model components for Matrix-Game 4.0."""
+
+from .causal_wan_ascend import (
+    ROPE_MAX_POSITIONS,
+    AscendCausalAttentionBlock,
+    AscendCausalWanModel,
+    AscendFastCausalWanModel,
+    build_rope_cos_sin_table,
+    fused_block_ascend,
+    load_ascend_causal_wan,
+    plan_kv_write,
+    sinusoidal_embedding_fp32,
+)
+from .device import (
+    AscendEvent,
+    autocast_context,
+    create_stream,
+    current_stream,
+    device_synchronize,
+    empty_cache,
+    get_torch_npu,
+    is_npu_available,
+    is_npu_device,
+    max_memory_allocated_mb,
+    reset_peak_memory_stats,
+    resolve_device,
+    set_npu_deterministic_compile_flags,
+    stream_context,
+)
+from .ops_bridge import (
+    BF16_BASELINE_PRECISION,
+    DEFAULT_ASCEND_PRECISION,
+    LINEAR_ROLES,
+    get_ops_backend_status,
+    require_s3_ops,
+    resolve_ops,
+)
+
+__all__ = [
+    "AscendCausalAttentionBlock",
+    "AscendCausalWanModel",
+    "AscendEvent",
+    "AscendFastCausalWanModel",
+    "BF16_BASELINE_PRECISION",
+    "DEFAULT_ASCEND_PRECISION",
+    "LINEAR_ROLES",
+    "ROPE_MAX_POSITIONS",
+    "autocast_context",
+    "build_rope_cos_sin_table",
+    "create_stream",
+    "current_stream",
+    "device_synchronize",
+    "empty_cache",
+    "fused_block_ascend",
+    "get_ops_backend_status",
+    "get_torch_npu",
+    "is_npu_available",
+    "is_npu_device",
+    "load_ascend_causal_wan",
+    "max_memory_allocated_mb",
+    "plan_kv_write",
+    "require_s3_ops",
+    "reset_peak_memory_stats",
+    "resolve_device",
+    "resolve_ops",
+    "set_npu_deterministic_compile_flags",
+    "sinusoidal_embedding_fp32",
+    "stream_context",
+]
